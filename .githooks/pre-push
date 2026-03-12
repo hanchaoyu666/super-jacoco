@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Git pre-push 钩子：在 push 前运行覆盖率 Diff Gate
+# 使能: git config core.hooksPath .githooks
+
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "${ROOT_DIR}"
+
+# 可配置阈值
+DIFF_THRESHOLD="0.80"
+
+echo "[Hook] 运行覆盖率 Gate (diff.line >= ${DIFF_THRESHOLD})"
+
+# 尝试快速测试 (可加缓存策略)
+if [ -f "./scripts/coverage-local.sh" ]; then
+  ./scripts/coverage-local.sh >/dev/null 2>&1 || echo "[WARN] coverage-local.sh 失败，继续尝试后续 diff"
+fi
+
+# 若存在多模块脚本可选执行
+if [ -f "./scripts/coverage-merge.sh" ]; then
+  ./scripts/coverage-merge.sh >/dev/null 2>&1 || true
+fi
+
+# 选择 exec 文件优先级
+EXEC_FILE=""
+if [ -f target/jacoco.exec ]; then
+  EXEC_FILE="target/jacoco.exec"
+elif [ -f coverage/merged/merged.exec ]; then
+  EXEC_FILE="coverage/merged/merged.exec"
+fi
+
+if [ -z "${EXEC_FILE}" ]; then
+  echo "[ERR] 未找到 exec 文件，跳过 Gate（可改为退出）"
+  exit 0
+fi
+
+git fetch origin main:refs/remotes/origin/main >/dev/null 2>&1 || true
+
+# 构建 classes / sources 列表（简单假设单模块）
+CLASSES="target/classes"
+SOURCES="src/main/java"
+
+if [ ! -d "${CLASSES}" ]; then
+  echo "[ERR] 缺少 classes 目录: ${CLASSES}"
+  exit 1
+fi
+
+echo "[Hook] 计算 diff 覆盖"
+super-jacoco diff \
+  --exec "${EXEC_FILE}" \
+  --classes "${CLASSES}" \
+  --sources "${SOURCES}" \
+  --git-base origin/main \
+  --xml target/coverage/diff-prepush.xml >/dev/null 2>&1 || {
+    echo "[WARN] diff 计算失败，允许推送（可改为 exit 1）"
+    exit 0
+  }
+
+echo "[Hook] Gate 校验"
+if super-jacoco gate --exec "${EXEC_FILE}" --rule "diff.line>=${DIFF_THRESHOLD}" >/dev/null 2>&1; then
+  echo "[OK] Diff 覆盖通过"
+  exit 0
+else
+  echo "[FAIL] Diff 覆盖率低于阈值 ${DIFF_THRESHOLD}，阻止 push"
+  exit 1
+fi

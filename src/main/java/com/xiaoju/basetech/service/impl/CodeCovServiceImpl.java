@@ -37,7 +37,7 @@ import static com.xiaoju.basetech.util.Constants.*;
 @Slf4j
 @Service
 public class CodeCovServiceImpl implements CodeCovService {
-    private static final String JACOCO_PATH = System.getProperty("user.home") + "/org.jacoco.cli-1.0.2-SNAPSHOT-nodeps.jar";
+    private static final String JACOCO_PATH = System.getProperty("user.home") + "/org.jacoco.cli-0.8.12-nodeps.jar";
     private static final String COV_PATH = System.getProperty("user.home") + "/cover/";
     //普通命令超时时间是10分钟,600000L 143
     private static final Long CMD_TIMEOUT = 600000L;
@@ -354,10 +354,17 @@ public class CodeCovServiceImpl implements CodeCovService {
                     builder.append("--sourcefiles ./src/main/java/ ");
                     builder.append("--classfiles ./target/classes/com/ ");
                 } else {
-                    // 多模块
+                    // 多模块情况，支持嵌套模块
                     for (String module : moduleList) {
-                        builder.append("--sourcefiles ./" + module + "/src/main/java/ ");
-                        builder.append("--classfiles ./" + module + "/target/classes/com/ ");
+                        if (!module.trim().isEmpty()) {
+                            List<String> validPaths = findTargetClassesPaths(deployInfoEntity.getCodePath(), module);
+
+                            for (String validPath : validPaths) {
+                                builder.append("--sourcefiles ./" + validPath + "/src/main/java/ ");
+                                builder.append("--classfiles ./" + validPath + "/target/classes/com/ ");
+                                log.info("添加模块路径: {}", validPath);
+                            }
+                        }
                     }
                 }
                 if (!StringUtils.isEmpty(coverageReport.getDiffMethod())) {
@@ -485,6 +492,33 @@ public class CodeCovServiceImpl implements CodeCovService {
         return coverResult;
     }
 
+    private List<String> findTargetClassesPaths(String basePath, String modulePath) {
+        List<String> validPaths = new ArrayList<>();
+        File moduleDir = new File(basePath, modulePath);
+
+        // 检查当前层级的target/classes
+        File targetClasses = new File(moduleDir, "target/classes");
+        if (targetClasses.exists()) {
+            validPaths.add(modulePath);
+            log.info("找到target/classes: {}", modulePath);
+        }
+
+        // 递归检查子目录
+        File[] subDirs = moduleDir.listFiles(File::isDirectory);
+        if (subDirs != null) {
+            for (File subDir : subDirs) {
+                String subModulePath = modulePath + "/" + subDir.getName();
+                File subTargetClasses = new File(subDir, "target/classes");
+
+                if (subTargetClasses.exists()) {
+                    validPaths.add(subModulePath);
+                    log.info("找到嵌套target/classes: {}", subModulePath);
+                }
+            }
+        }
+
+        return validPaths;
+    }
     /**
      * 拉取jacoco文件并转换为报告
      */

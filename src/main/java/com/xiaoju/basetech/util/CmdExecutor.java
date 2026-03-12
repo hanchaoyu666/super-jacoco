@@ -7,6 +7,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -47,6 +48,11 @@ public class CmdExecutor {
 
             LOG.info("executeCmd : bash -c " + e.toString());
             ProcessBuilder var12 = new ProcessBuilder(new String[]{"bash", "-c", e.toString()});
+            // 设置环境变量，指定Maven使用的JDK版本
+            Map<String, String> env = var12.environment();
+            env.put("JAVA_HOME", "/opt/jdk-17"); // 替换为实际的JDK 17路径
+            env.put("PATH", "/opt/jdk-17/bin:" + env.get("PATH"));
+
             var12.redirectErrorStream(true);
             process = var12.start();
             CmdExecutor.ReadLine readLine = new CmdExecutor.ReadLine(process.getInputStream(), ret, true);
